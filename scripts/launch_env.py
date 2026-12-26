@@ -146,11 +146,25 @@ def derive(game, config, state_path, env):
             if not expand_arena:
                 from patches import DMEM_RETAIL_MB
                 dmem = max(dmem or 0, DMEM_RETAIL_MB)
-            # The retail pool plus the patches' extra DMEM must fit the device (design: gate
-            # values by device/runtime capability and fail with a clear log, not an OOM kill).
+            # The retail pool plus the patches' extra DMEM must fit the device with OS/GPU headroom.
+            # On 8 GB phones (e.g. Poco F4), downgrade video-arena expansion back to the retail
+            # 5056 MiB pool before giving up on all patches, preventing Android LMK OOM kills.
             device_mem = env.get('GOW3_DEVICE_MEM_MB')
-            if dmem and device_mem and str(device_mem).isdigit() and dmem > int(device_mem):
-                names, dmem, vblank, reason = [], None, None, 'insufficient-memory-budget'
+            if dmem and device_mem and str(device_mem).isdigit():
+                device_mem_mb = int(device_mem)
+                headroom_mb = 1536 if android_port and device_mem_mb <= 9216 else 0
+                if expand_arena and dmem > (device_mem_mb - headroom_mb):
+                    from patches import DMEM_RETAIL_MB
+                    expand_arena = False
+                    graphics_no_arena = dict(graphics, expand_video_arena='0')
+                    names = graphics_options.patch_names(names, graphics_no_arena)
+                    dmem, vblank = patch_requirements(profile[1], names, profile[2],
+                                                      expand_video_arena=False)
+                    dmem = max(dmem or 0, DMEM_RETAIL_MB)
+                    updates['GOW3_EXPAND_VIDEO_ARENA'] = '0'
+                    updates['GOW3_EXPAND_VIDEO_ARENA_SOURCE'] = 'auto-capped-for-ram'
+                if dmem > device_mem_mb:
+                    names, dmem, vblank, reason = [], None, None, 'insufficient-memory-budget'
     updates.update({'GOW3_GAME_TITLE': identity['title_id'] or 'unknown',
                     'GOW3_GAME_VERSION': identity['app_version'] or 'unknown',
                     'GOW3_EBOOT_SHA256': identity['eboot_sha256'] or 'unavailable',
