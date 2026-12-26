@@ -18,7 +18,7 @@ setting() { sed -n "s/^$1=//p" "$GOW3_CONFIG" | tail -n 1; }
 chip=$("$runtime/bin/kgsl-chip-id" 2>/dev/null || true)
 turnip=${GOW3_BIONIC_DRIVER:-auto}
 case "$turnip" in
- auto) case "$chip" in 0x44??????) turnip=gen8 ;; 0x07??????|0x43020[01]00|0x43030b00|0x43050a01|0x43050b00|0x43051401) turnip=adreno7xx ;; *) turnip=system ;; esac ;;
+ auto) case "$chip" in 0x44??????) turnip=gen8 ;; 0x0605????|0x07??????|0x43020[01]00|0x43030b00|0x43050a01|0x43050b00|0x43051401) turnip=adreno7xx ;; *) turnip=system ;; esac ;;
  gen8|adreno7xx|system|custom) ;;
  *) echo "Invalid Bionic driver selection: $turnip" >&2; exit 2 ;;
 esac
@@ -85,9 +85,20 @@ echo "Game language: system_param=${GOW3_LANGUAGE:-1} (1=English, 7=Portuguese, 
 # The retail pool is 5056 MiB; the resolution/texture patches ask for more (7104+ for the default
 # set). On a phone RAM is the binding constraint: lower the patch set / resolution if the app is
 # killed. See docs/ANDROID_PORT.md.
-export GOW3_DMEM_MB=${GOW3_DMEM_MB:-0}; [ "${GOW3_DMEM_MB:-0}" -ge 5056 ] 2>/dev/null || export GOW3_DMEM_MB=7104
+# RAM-aware DMEM fallback & mobile texture-cache GC budget (prevents Android LMK force close on 8 GB devices like Poco F4).
+default_dmem=7104
+if [ -n "${GOW3_DEVICE_MEM_MB:-}" ] && [ "${GOW3_DEVICE_MEM_MB}" -gt 0 ] 2>/dev/null && [ "${GOW3_DEVICE_MEM_MB}" -le 9216 ]; then
+    default_dmem=5056
+fi
+export GOW3_DMEM_MB=${GOW3_DMEM_MB:-0}; [ "${GOW3_DMEM_MB:-0}" -ge 5056 ] 2>/dev/null || export GOW3_DMEM_MB=$default_dmem
+if [ -z "${GOW3_GC_BUDGET_MB:-}" ] && [ -n "${GOW3_DEVICE_MEM_MB:-}" ] && [ "${GOW3_DEVICE_MEM_MB}" -gt 0 ] 2>/dev/null; then
+    gc_mb=$((GOW3_DEVICE_MEM_MB * 35 / 100))
+    [ "$gc_mb" -lt 1792 ] && gc_mb=1792
+    [ "$gc_mb" -gt 4096 ] && gc_mb=4096
+    export GOW3_GC_BUDGET_MB="$gc_mb"
+fi
 export GOW3_VBLANK_HZ=${GOW3_VBLANK_HZ:-0}; [ "${GOW3_VBLANK_HZ:-0}" -ge 1 ] 2>/dev/null || export GOW3_VBLANK_HZ=60
-echo "Texture integrity: title=${GOW3_GAME_TITLE:-unknown} version=${GOW3_GAME_VERSION:-unknown} patch=${GOW3_PATCH_STATUS:-unknown} shadows=${GOW3_SHADOWS_REQUESTED:-unknown}(${GOW3_SHADOWS_STATUS:-unknown}) readback_linear=${GOW3_READBACK_LINEAR:-1}(${GOW3_READBACK_LINEAR_SOURCE:-unknown}) deferred=${GOW3_DEFERRED_READBACK:-unknown} stale=${GOW3_STALE_READBACK:-unknown} dmem=${GOW3_DMEM_MB}MiB vblank=${GOW3_VBLANK_HZ}Hz turnip=${turnip}"
+echo "Texture integrity: title=${GOW3_GAME_TITLE:-unknown} version=${GOW3_GAME_VERSION:-unknown} patch=${GOW3_PATCH_STATUS:-unknown} shadows=${GOW3_SHADOWS_REQUESTED:-unknown}(${GOW3_SHADOWS_STATUS:-unknown}) readback_linear=${GOW3_READBACK_LINEAR:-1}(${GOW3_READBACK_LINEAR_SOURCE:-unknown}) deferred=${GOW3_DEFERRED_READBACK:-unknown} stale=${GOW3_STALE_READBACK:-unknown} dmem=${GOW3_DMEM_MB}MiB gc_budget=${GOW3_GC_BUDGET_MB:-auto}MiB vblank=${GOW3_VBLANK_HZ}Hz turnip=${turnip}"
 profile_file="$out/texture-profile.json"
 profile_supported=false
 [ "${GOW3_PATCH_STATUS:-}" = validated ] && profile_supported=true
