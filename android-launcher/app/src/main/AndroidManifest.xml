@@ -14,6 +14,7 @@
         android:allowBackup="false"
         android:icon="@drawable/icon"
         android:isGame="true"
+        android:largeHeap="true"
         android:label="${appLabel}"
         android:requestLegacyExternalStorage="true"
         android:theme="@style/GameTheme">
